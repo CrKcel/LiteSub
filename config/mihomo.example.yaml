@@ -1,0 +1,49 @@
+mixed-port: 7890
+allow-lan: false
+mode: rule
+log-level: info
+ipv6: true
+
+dns:
+  enable: true
+  enhanced-mode: fake-ip
+  nameserver:
+    - 223.5.5.5
+    - 119.29.29.29
+
+proxies:
+  - name: "Node-VLESS-Reality"
+    type: vless
+    server: example.com
+    port: 443
+    uuid: 0
+    network: tcp
+    tls: true
+    udp: true
+    flow: xtls-rprx-vision
+    servername: www.microsoft.com
+    reality-opts:
+      public-key: "REPLACE_WITH_REALITY_PUBLIC_KEY"
+      short-id: "REPLACE_WITH_SHORT_ID"
+    client-fingerprint: chrome
+
+  - name: "Node-Hysteria2"
+    type: hysteria2
+    server: example.com
+    port: 8443
+    password: 0
+    sni: example.com
+    skip-cert-verify: false
+
+proxy-groups:
+  - name: "Proxy"
+    type: select
+    proxies:
+      - "Node-VLESS-Reality"
+      - "Node-Hysteria2"
+      - DIRECT
+
+rules:
+  - GEOIP,LAN,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy

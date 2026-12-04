@@ -1,0 +1,23 @@
+[Unit]
+Description=LiteSub - Mihomo Subscription & Xray Traffic Stats Service
+After=network-online.target xray.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=litesub
+Group=litesub
+ExecStart=/usr/local/bin/litesub --config-dir /etc/litesub
+Restart=on-failure
+RestartSec=3
+Environment=RUST_LOG=info
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/etc/litesub
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
