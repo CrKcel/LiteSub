@@ -99,15 +99,12 @@ pub struct TrafficConfig {
 pub struct TemplateConfig {
     #[serde(default = "default_template_path")]
     pub path: String,
-    #[serde(default)]
-    pub inject_groups: Vec<String>,
 }
 
 impl Default for TemplateConfig {
     fn default() -> Self {
         Self {
             path: default_template_path(),
-            inject_groups: Vec::new(),
         }
     }
 }

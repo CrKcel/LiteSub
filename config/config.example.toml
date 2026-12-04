@@ -33,8 +33,6 @@ state_file = "state.json"
 [template]
 # Mihomo 模版文件（相对配置目录或绝对路径）
 path = "mihomo.yaml"
-# 占位节点注入的目标策略组名列表；为空时自动注入首个 type=select 策略组
-inject_groups = []
 
 # 可选：声明用户总数；若配置则会与下方 [[users]] 数量一致性校验
 user_count = 2

@@ -41,12 +41,7 @@ async fn get_subscription(
     };
 
     let snapshot = state.traffic.snapshot().await;
-    let yaml = match render_subscription_from_file(
-        &state.template_path,
-        &user.uuid,
-        &snapshot,
-        &state.config.template.inject_groups,
-    ) {
+    let yaml = match render_subscription_from_file(&state.template_path, &user.uuid, &snapshot) {
         Ok(y) => y,
         Err(err) => {
             error!("Failed to render Mihomo template: {err:#}");

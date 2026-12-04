@@ -4,12 +4,11 @@ use serde_yaml::{Mapping, Value};
 use std::path::Path;
 
 /// Reads `template_path`, replaces `0` placeholders in `uuid` / `password` with `user_uuid`,
-/// injects traffic placeholder nodes into `proxies` and `proxy-groups`, and returns YAML.
+/// injects traffic placeholder nodes into `proxies`, and returns YAML.
 pub fn render_subscription_from_file(
     template_path: &Path,
     user_uuid: &str,
     snapshot: &TrafficSnapshot,
-    inject_groups: &[String],
 ) -> Result<String> {
     let raw = std::fs::read_to_string(template_path).with_context(|| {
         format!(
@@ -17,14 +16,13 @@ pub fn render_subscription_from_file(
             template_path.display()
         )
     })?;
-    render_subscription_yaml(&raw, user_uuid, snapshot, inject_groups)
+    render_subscription_yaml(&raw, user_uuid, snapshot)
 }
 
 pub fn render_subscription_yaml(
     template_yaml: &str,
     user_uuid: &str,
     snapshot: &TrafficSnapshot,
-    inject_groups: &[String],
 ) -> Result<String> {
     let mut doc: Value =
         serde_yaml::from_str(template_yaml).context("failed to parse Mihomo template YAML")?;
@@ -73,45 +71,6 @@ pub fn render_subscription_yaml(
     new_proxies.append(seq);
     *seq = new_proxies;
 
-    // 3. Inject placeholder node names into target proxy-groups so Mihomo clients display them.
-    let groups_key = Value::String("proxy-groups".to_string());
-    if let Some(Value::Sequence(groups)) = root.get_mut(&groups_key) {
-        let placeholder_values: Vec<Value> = placeholder_names
-            .iter()
-            .cloned()
-            .map(Value::String)
-            .collect();
-
-        if inject_groups.is_empty() {
-            // Auto-inject into the first `type: select` group.
-            for group in groups.iter_mut() {
-                if let Some(map) = group.as_mapping_mut() {
-                    let is_select = map
-                        .get(Value::String("type".to_string()))
-                        .and_then(Value::as_str)
-                        == Some("select");
-                    if is_select {
-                        prepend_group_proxies(map, &placeholder_values);
-                        break;
-                    }
-                }
-            }
-        } else {
-            for group in groups.iter_mut() {
-                if let Some(map) = group.as_mapping_mut() {
-                    let matches = map
-                        .get(Value::String("name".to_string()))
-                        .and_then(Value::as_str)
-                        .map(|n| inject_groups.iter().any(|target| target == n))
-                        .unwrap_or(false);
-                    if matches {
-                        prepend_group_proxies(map, &placeholder_values);
-                    }
-                }
-            }
-        }
-    }
-
     serde_yaml::to_string(&doc).context("failed to serialize rendered Mihomo YAML")
 }
 
@@ -148,18 +107,6 @@ fn build_placeholder_proxy(name: &str) -> Value {
     );
     map.insert(Value::String("port".to_string()), Value::Number(1.into()));
     Value::Mapping(map)
-}
-
-fn prepend_group_proxies(group_map: &mut Mapping, placeholder_values: &[Value]) {
-    let key = Value::String("proxies".to_string());
-    let entry = group_map
-        .entry(key)
-        .or_insert_with(|| Value::Sequence(Vec::new()));
-    if let Some(seq) = entry.as_sequence_mut() {
-        let mut combined = placeholder_values.to_vec();
-        combined.append(seq);
-        *seq = combined;
-    }
 }
 
 #[cfg(test)]
@@ -215,7 +162,6 @@ proxy-groups:
             SAMPLE_TEMPLATE,
             "11111111-2222-3333-4444-555555555555",
             &snapshot,
-            &[],
         )
         .unwrap();
 
@@ -242,15 +188,11 @@ proxy-groups:
         // Non-zero UUID untouched
         assert_eq!(proxies[5]["uuid"].as_str(), Some("keep-existing-uuid"));
 
-        // Verify injection into first select group only
+        // Verify proxy-groups are not modified with placeholder nodes
         let proxy_group = doc["proxy-groups"][0]["proxies"].as_sequence().unwrap();
-        assert_eq!(proxy_group.len(), 5);
-        assert_eq!(
-            proxy_group[0].as_str(),
-            Some("已用流量：3.00 GB / 100.00 GB")
-        );
-        assert_eq!(proxy_group[1].as_str(), Some("Alice：2.00 GB"));
-        assert_eq!(proxy_group[2].as_str(), Some("Bob：1.00 GB"));
+        assert_eq!(proxy_group.len(), 2);
+        assert_eq!(proxy_group[0].as_str(), Some("VLESS-Reality"));
+        assert_eq!(proxy_group[1].as_str(), Some("Hysteria2"));
 
         let auto_group = doc["proxy-groups"][1]["proxies"].as_sequence().unwrap();
         assert_eq!(auto_group.len(), 1);
