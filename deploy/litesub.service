@@ -5,8 +5,6 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=litesub
-Group=litesub
 ExecStart=/usr/local/bin/litesub --config-dir /etc/litesub
 Restart=on-failure
 RestartSec=3

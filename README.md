@@ -82,12 +82,10 @@ curl -i http://127.0.0.1:8080/sub/replace-with-strong-random-token-alice
 2. 安装二进制与配置：
 
 ```bash
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin litesub
 sudo install -m 0755 target/release/litesub /usr/local/bin/litesub
 sudo mkdir -p /etc/litesub
 sudo cp config/config.example.toml /etc/litesub/config.toml
 sudo cp config/mihomo.example.yaml /etc/litesub/mihomo.yaml
-sudo chown -R litesub:litesub /etc/litesub
 sudo chmod 600 /etc/litesub/config.toml
 ```
 
