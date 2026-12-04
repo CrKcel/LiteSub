@@ -1,0 +1,17 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    remove|purge)
+        if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+        fi
+        ;;
+esac
+
+if [ "$1" = "purge" ]; then
+    rm -f /etc/litesub/state.json /etc/litesub/state.json.tmp
+    rmdir --ignore-fail-on-non-empty /etc/litesub 2>/dev/null || true
+fi
+
+exit 0

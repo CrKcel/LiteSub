@@ -23,3 +23,28 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tempfile = "3.16"
 tokio-stream = { version = "0.1", features = ["net"] }
 tower = { version = "0.5", features = ["util"] }
+
+[package.metadata.deb]
+maintainer = "CrKcel <140730205+CrKcel@users.noreply.github.com>"
+copyright = "2026, CrKcel"
+extended-description = """\
+Lightweight Mihomo subscription distribution and Xray gRPC traffic statistics service.
+Polls Xray StatsService incrementally, persists monthly traffic state, supports
+unidirectional/bidirectional billing, and dynamically injects traffic info into
+Mihomo subscription templates."""
+section = "net"
+priority = "optional"
+depends = "libc6 (>= 2.34), libgcc-s1 (>= 4.2)"
+maintainer-scripts = "packaging/deb/"
+conf-files = [
+    "/etc/litesub/config.toml",
+    "/etc/litesub/mihomo.yaml",
+]
+assets = [
+    ["target/release/litesub", "usr/bin/litesub", "755"],
+    ["packaging/deb/litesub.service", "lib/systemd/system/litesub.service", "644"],
+    ["config/config.example.toml", "etc/litesub/config.toml", "600"],
+    ["config/mihomo.example.yaml", "etc/litesub/mihomo.yaml", "644"],
+    ["README.md", "usr/share/doc/litesub/README.md", "644"],
+    ["packaging/deb/copyright", "usr/share/doc/litesub/copyright", "644"],
+]

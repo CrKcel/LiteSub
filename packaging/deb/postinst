@@ -1,0 +1,23 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        if [ -f /etc/litesub/config.toml ]; then
+            chmod 600 /etc/litesub/config.toml || true
+        fi
+
+        if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload || true
+            if [ -n "$2" ]; then
+                # Upgrade: restart only if already running
+                systemctl try-restart litesub.service || true
+            else
+                echo "LiteSub installed. Edit /etc/litesub/config.toml and /etc/litesub/mihomo.yaml,"
+                echo "then enable and start the service with: systemctl enable --now litesub"
+            fi
+        fi
+        ;;
+esac
+
+exit 0
