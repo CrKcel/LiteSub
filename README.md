@@ -10,7 +10,7 @@
 - **按月重置**：支持自定义重置日、时间与时区（自动处理月末日期对齐），节点和用户同步清零。
 - **Mihomo 模版动态下发**：
   - 将模版中 `uuid: 0` / `password: 0` 占位符替换为当前订阅用户的 UUID。
-  - 在主 `select` 策略组顶部注入 `已用流量：... / ...` 及全量 `用户名：月流量` 占位项（以隐藏 `proxy-group` 转发至隐藏的 `url-test` 最低延迟测速组，误选不断网）。
+  - 在主 `select` 策略组顶部注入 `<百分比>% | ... / ...` 及全量 `用户名：月流量` 占位项（以隐藏 `proxy-group` 转发至隐藏的 `url-test` 最低延迟测速组，误选不断网）。
   - 响应头附带标准 `Subscription-Userinfo: upload=...; download=...; total=...; expire=...`。
 
 ## 构建与运行
@@ -43,7 +43,7 @@ curl -i http://127.0.0.1:8080/sub/replace-with-strong-random-token-alice
 # 生成产物：target/debian/litesub_<version>_amd64.deb
 ```
 
-在 Debian 12/13 上安装并启动：
+安装并启动：
 
 ```bash
 sudo apt install ./litesub_0.1.0_amd64.deb
@@ -62,48 +62,6 @@ sudo systemctl status litesub
 ```bash
 # 保留配置与状态文件
 sudo apt remove litesub
-# 彻底清除配置与 state.json
+# 清除配置与 state.json
 sudo apt purge litesub
-```
-
-## Xray 配置示例
-
-在 Xray 的 `config.json` 中启用 `stats`、`api`、`policy` 以及对应的入站和路由（同一用户在 VLESS-Reality 和 Hysteria2 中使用相同的 `email` 即可合并统计）：
-
-```json
-{
-  "stats": {},
-  "api": {
-    "tag": "api",
-    "services": ["StatsService"]
-  },
-  "policy": {
-    "levels": {
-      "0": {
-        "statsUserUplink": true,
-        "statsUserDownlink": true
-      }
-    }
-  },
-  "inbounds": [
-    {
-      "tag": "api",
-      "listen": "127.0.0.1",
-      "port": 10085,
-      "protocol": "dokodemo-door",
-      "settings": {
-        "address": "127.0.0.1"
-      }
-    }
-  ],
-  "routing": {
-    "rules": [
-      {
-        "inboundTag": ["api"],
-        "outboundTag": "api",
-        "type": "field"
-      }
-    ]
-  }
-}
 ```

@@ -40,11 +40,7 @@ pub fn render_subscription_yaml(
 
     // 1. Build placeholder info node names.
     let mut placeholder_names: Vec<String> = Vec::with_capacity(1 + snapshot.user_totals.len());
-    let summary_name = format!(
-        "已用流量：{} / {}",
-        format_bytes(snapshot.billed_node_used()),
-        format_bytes(snapshot.total_quota_bytes)
-    );
+    let summary_name = format_summary_name(snapshot.billed_node_used(), snapshot.total_quota_bytes);
     placeholder_names.push(summary_name);
 
     for (username, used_bytes) in &snapshot.user_totals {
@@ -215,6 +211,15 @@ fn build_hidden_url_test_group(name: &str, real_proxies: &[String]) -> Value {
     Value::Mapping(map)
 }
 
+fn format_summary_name(used: u64, total: u64) -> String {
+    let pct = if total == 0 {
+        0.0
+    } else {
+        (used as f64 / total as f64) * 100.0
+    };
+    format!("{pct:.1}% | {} / {}", format_bytes(used), format_bytes(total))
+}
+
 fn build_placeholder_group(name: &str, target_group: &str) -> Value {
     let mut map = Mapping::new();
     map.insert(
@@ -313,7 +318,7 @@ proxy-groups:
         assert_eq!(proxy_group.len(), 5);
         assert_eq!(
             proxy_group[0].as_str(),
-            Some("已用流量：3.00 GB / 100.00 GB")
+            Some("3.0% | 3.00 GB / 100.00 GB")
         );
         assert_eq!(proxy_group[1].as_str(), Some("Alice：2.00 GB"));
         assert_eq!(proxy_group[2].as_str(), Some("Bob：1.00 GB"));
@@ -338,7 +343,7 @@ proxy-groups:
 
         // Each placeholder group is hidden and forwards to `LiteSub-Auto`.
         for (idx, expected_name) in [
-            (3, "已用流量：3.00 GB / 100.00 GB"),
+            (3, "3.0% | 3.00 GB / 100.00 GB"),
             (4, "Alice：2.00 GB"),
             (5, "Bob：1.00 GB"),
         ] {
@@ -385,6 +390,20 @@ proxy-groups:
         assert_eq!(
             groups[3]["proxies"].as_sequence().unwrap()[0].as_str(),
             Some("LiteSub-Auto-2")
+        );
+    }
+
+    #[test]
+    fn formats_summary_name_with_percentage_prefix() {
+        let gib = 1024 * 1024 * 1024u64;
+        assert_eq!(format_summary_name(0, 0), "0.0% | 0 B / 0 B");
+        assert_eq!(
+            format_summary_name(125 * gib / 10, 100 * gib),
+            "12.5% | 12.50 GB / 100.00 GB"
+        );
+        assert_eq!(
+            format_summary_name(120 * gib, 100 * gib),
+            "120.0% | 120.00 GB / 100.00 GB"
         );
     }
 }

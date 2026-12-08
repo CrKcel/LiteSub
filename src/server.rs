@@ -186,7 +186,7 @@ proxy-groups:
             .unwrap();
         let body_str = String::from_utf8(body_bytes.to_vec()).unwrap();
         assert!(body_str.contains("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"));
-        assert!(body_str.contains("已用流量："));
+        assert!(body_str.contains("0.0% | 0 B / 500.00 GB"));
         assert!(body_str.contains("Alice："));
 
         // Invalid token -> 404
