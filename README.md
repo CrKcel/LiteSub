@@ -8,7 +8,7 @@
 - **增量持久化**：定时以 `reset=true` 轮询 Xray 统计并原子持久化到 `state.json`，Xray 或本服务重启不丢失当月流量。
 - **单/双向计费**：支持 `unidirectional`（1x）与 `bidirectional`（2x），同时作用于占位节点与 `Subscription-Userinfo` 响应头。
 - **按月重置**：支持自定义重置日、时间与时区（自动处理月末日期对齐），节点和用户同步清零。
-- **VPS 提供商流量 API 适配（ByteVirt）**：支持在 `[vps]` 中设置 `bytevirt = 1` 并配置 `api_key`、`api_secret`、`api_base_url`（可选 `service_id`），通过 HMAC-SHA256 签名请求 `/v1/services/{id}/vm/traffic` 获取 VPS 真实已用流量、总上限与使用百分比，覆盖 `proxies` 顶部总流量占位节点，同时保留 Xray 统计的各用户占位节点。
+- **VPS 提供商流量 API 适配（ByteVirt）**：支持在 `[vps]` 中设置 `bytevirt = 1` 并配置 `api_key`、`api_secret`、`api_base_url`（可选 `service_id`），通过 HMAC-SHA256 签名请求 `/v1/services/{id}/vm/traffic` 获取 VPS 真实已用流量、总上限与使用百分比，覆盖 `proxies` 顶部总流量占位节点与 `Subscription-Userinfo` 响应头流量数值，同时保留 Xray 统计的各用户占位节点。
 - **Mihomo 模版动态下发**：
   - 将模版中 `uuid: 0` / `password: 0` 占位符替换为当前订阅用户的 UUID。
   - 在 `proxies` 顶部注入 `<百分比>% | ... / ...` 及全量 `用户名：月流量` 占位节点。

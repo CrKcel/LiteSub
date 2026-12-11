@@ -53,13 +53,7 @@ async fn get_subscription(
         }
     };
 
-    let userinfo = format!(
-        "upload={}; download={}; total={}; expire={}",
-        snapshot.billed_node_uplink,
-        snapshot.billed_node_downlink,
-        snapshot.total_quota_bytes,
-        snapshot.next_reset_timestamp
-    );
+    let userinfo = snapshot.subscription_userinfo_header();
 
     let mut headers = HeaderMap::new();
     headers.insert(
@@ -203,5 +197,127 @@ proxy-groups:
             .await
             .unwrap();
         assert_eq!(resp_404.status(), StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn subscription_endpoint_uses_vps_api_values_in_userinfo_header() {
+        use axum::Json;
+        use serde_json::json;
+        use tokio::net::TcpListener;
+
+        let mock_vps = Router::new().route(
+            "/api.php/v1/services/888/vm/traffic",
+            get(|| async {
+                Json(json!({
+                    "success": true,
+                    "data": {
+                        "service_id": 888,
+                        "bandwidth": {
+                            "used": 2048,
+                            "limit": 1048576,
+                            "total_limit": 1048576,
+                            "usage_percent": 0.2,
+                            "unit": "MB"
+                        }
+                    }
+                }))
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let mock_handle = tokio::spawn(async move {
+            axum::serve(listener, mock_vps).await.unwrap();
+        });
+
+        let dir = tempdir().unwrap();
+        let tpl_path = dir.path().join("mihomo.yaml");
+        std::fs::write(
+            &tpl_path,
+            r#"
+proxies:
+  - name: "Node-VLESS"
+    type: vless
+    server: 1.2.3.4
+    port: 443
+    uuid: 0
+"#,
+        )
+        .unwrap();
+
+        let cfg = Arc::new(AppConfig {
+            server: ServerConfig::default(),
+            xray: XrayConfig {
+                grpc_addr: "http://127.0.0.1:1".to_string(),
+                poll_interval_secs: 60,
+                timeout_secs: 1,
+            },
+            traffic: TrafficConfig {
+                total_quota_gb: 500.0,
+                billing_mode: BillingMode::Bidirectional,
+                reset_day: 1,
+                reset_time: "00:00:00".to_string(),
+                timezone: "+08:00".to_string(),
+                state_file: "state.json".to_string(),
+            },
+            vps: VpsConfig {
+                bytevirt: 1,
+                api_key: "test-key".to_string(),
+                api_secret: "test-secret".to_string(),
+                api_base_url: format!("http://{addr}/api.php"),
+                service_id: Some(888),
+                timeout_secs: 5,
+            },
+            template: TemplateConfig::default(),
+            user_count: Some(1),
+            users: vec![UserConfig {
+                name: "Alice".to_string(),
+                xray_email: Some("alice@node".to_string()),
+                uuid: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee".to_string(),
+                token: "valid-token".to_string(),
+            }],
+        });
+
+        let traffic = Arc::new(TrafficManager::load_or_init(cfg.clone(), dir.path()).unwrap());
+        traffic.poll_once().await;
+
+        let users_by_token = Arc::new(
+            cfg.users
+                .iter()
+                .cloned()
+                .map(|u| (u.token.clone(), u))
+                .collect(),
+        );
+
+        let app = build_router(AppState {
+            config: cfg,
+            template_path: tpl_path,
+            traffic,
+            users_by_token,
+        });
+
+        let resp = app
+            .oneshot(
+                Request::builder()
+                    .uri("/sub/valid-token")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::OK);
+
+        let expected_used = 2048u64 * 1024 * 1024;
+        let expected_total = 1_048_576u64 * 1024 * 1024;
+        let userinfo = resp
+            .headers()
+            .get("subscription-userinfo")
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(userinfo.starts_with(&format!(
+            "upload=0; download={expected_used}; total={expected_total}; expire="
+        )));
+
+        mock_handle.abort();
     }
 }

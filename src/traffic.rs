@@ -85,7 +85,8 @@ pub struct TrafficSnapshot {
     /// `(display_name, billed_total_bytes)` in the order declared in `config.toml`.
     pub user_totals: Vec<(String, u64)>,
     /// Optional VPS provider bandwidth summary (e.g. ByteVirt API). When present,
-    /// overrides the top `<percent>% | ... / ...` placeholder node in Mihomo `proxies`.
+    /// overrides both the top `<percent>% | ... / ...` placeholder node in Mihomo `proxies`
+    /// and the traffic values in the `Subscription-Userinfo` response header.
     pub vps_summary: Option<ByteVirtTraffic>,
 }
 
@@ -93,6 +94,21 @@ impl TrafficSnapshot {
     pub fn billed_node_used(&self) -> u64 {
         self.billed_node_uplink
             .saturating_add(self.billed_node_downlink)
+    }
+
+    pub fn subscription_userinfo_header(&self) -> String {
+        let (upload, download, total) = match self.vps_summary {
+            Some(vps) => (0, vps.used_bytes, vps.total_limit_bytes),
+            None => (
+                self.billed_node_uplink,
+                self.billed_node_downlink,
+                self.total_quota_bytes,
+            ),
+        };
+        format!(
+            "upload={upload}; download={download}; total={total}; expire={}",
+            self.next_reset_timestamp
+        )
     }
 }
 
@@ -409,5 +425,32 @@ mod tests {
         assert_eq!(format_bytes(512), "512 B");
         assert_eq!(format_bytes(1536), "1.50 KB");
         assert_eq!(format_bytes(1024 * 1024 * 1024), "1.00 GB");
+    }
+
+    #[test]
+    fn formats_subscription_userinfo_with_and_without_vps_summary() {
+        let mut snapshot = TrafficSnapshot {
+            billed_node_uplink: 1000,
+            billed_node_downlink: 2000,
+            total_quota_bytes: 10_000,
+            next_reset_timestamp: 1_800_000_000,
+            user_totals: vec![],
+            vps_summary: None,
+        };
+
+        assert_eq!(
+            snapshot.subscription_userinfo_header(),
+            "upload=1000; download=2000; total=10000; expire=1800000000"
+        );
+
+        snapshot.vps_summary = Some(ByteVirtTraffic {
+            used_bytes: 50_000,
+            total_limit_bytes: 1_000_000,
+            usage_percent: 5.0,
+        });
+        assert_eq!(
+            snapshot.subscription_userinfo_header(),
+            "upload=0; download=50000; total=1000000; expire=1800000000"
+        );
     }
 }

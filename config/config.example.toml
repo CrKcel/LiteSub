@@ -32,7 +32,7 @@ state_file = "state.json"
 
 [vps]
 # 是否启用 ByteVirt VPS 流量查询 API（0 = 关闭，1 = 开启）
-# 开启后，proxies 顶部的 `<百分比>% | 已用 / 总上限` 占位节点将使用 API 返回的流量数据，用户占位节点保持不变
+# 开启后，proxies 顶部的 `<百分比>% | 已用 / 总上限` 占位节点与 `Subscription-Userinfo` 响应头流量数值将使用 API 返回的流量数据，用户占位节点保持不变
 bytevirt = 0
 # ByteVirt API Key（当 bytevirt = 1 时必填）
 api_key = ""
