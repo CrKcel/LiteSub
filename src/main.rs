@@ -1,3 +1,4 @@
+mod bytevirt;
 mod config;
 mod cycle;
 mod mihomo;
@@ -86,11 +87,12 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("failed to bind HTTP server on {}", config.server.listen))?;
     info!(
-        "LiteSub listening on http://{}{}/<token> ({} users, billing={:?})",
+        "LiteSub listening on http://{}{}/<token> ({} users, billing={:?}, bytevirt={})",
         config.server.listen,
         config.normalized_sub_path(),
         config.users.len(),
-        config.traffic.billing_mode
+        config.traffic.billing_mode,
+        config.vps.bytevirt
     );
 
     axum::serve(listener, router)

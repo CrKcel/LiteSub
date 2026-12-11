@@ -30,6 +30,22 @@ timezone = "+08:00"
 # 本地流量持久化文件（相对配置目录或绝对路径）
 state_file = "state.json"
 
+[vps]
+# 是否启用 ByteVirt VPS 流量查询 API（0 = 关闭，1 = 开启）
+# 开启后，proxies 顶部的 `<百分比>% | 已用 / 总上限` 占位节点将使用 API 返回的流量数据，用户占位节点保持不变
+bytevirt = 0
+# ByteVirt API Key（当 bytevirt = 1 时必填）
+api_key = ""
+# ByteVirt API Secret（当 bytevirt = 1 时必填）
+api_secret = ""
+# ByteVirt API Base URL（当 bytevirt = 1 时必填），例如:
+# https://your-domain.com/modules/addons/resellerapi/api.php
+api_base_url = ""
+# 可选：指定 ByteVirt 服务 ID；不填或设为 0 时自动通过 /v1/services 获取当前活跃服务
+# service_id = 888
+# 可选：API 请求超时时间（秒），默认 10
+timeout_secs = 10
+
 [template]
 # Mihomo 模版文件（相对配置目录或绝对路径）
 path = "mihomo.yaml"

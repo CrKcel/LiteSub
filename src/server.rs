@@ -88,7 +88,9 @@ async fn get_subscription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{BillingMode, ServerConfig, TemplateConfig, TrafficConfig, XrayConfig};
+    use crate::config::{
+        BillingMode, ServerConfig, TemplateConfig, TrafficConfig, VpsConfig, XrayConfig,
+    };
     use axum::body::Body;
     use axum::http::Request;
     use tempfile::tempdir;
@@ -132,6 +134,7 @@ proxy-groups:
                 timezone: "+08:00".to_string(),
                 state_file: "state.json".to_string(),
             },
+            vps: VpsConfig::default(),
             template: TemplateConfig::default(),
             user_count: Some(1),
             users: vec![UserConfig {

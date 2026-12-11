@@ -1,3 +1,4 @@
+use crate::bytevirt::{ByteVirtClient, ByteVirtTraffic};
 use crate::config::AppConfig;
 use crate::cycle::ResetSchedule;
 use crate::xray_grpc::{TrafficDelta, XrayStatsClient};
@@ -83,6 +84,9 @@ pub struct TrafficSnapshot {
     pub next_reset_timestamp: i64,
     /// `(display_name, billed_total_bytes)` in the order declared in `config.toml`.
     pub user_totals: Vec<(String, u64)>,
+    /// Optional VPS provider bandwidth summary (e.g. ByteVirt API). When present,
+    /// overrides the top `<percent>% | ... / ...` placeholder node in Mihomo `proxies`.
+    pub vps_summary: Option<ByteVirtTraffic>,
 }
 
 impl TrafficSnapshot {
@@ -97,7 +101,9 @@ pub struct TrafficManager {
     schedule: ResetSchedule,
     state_path: PathBuf,
     xray: XrayStatsClient,
+    bytevirt: Option<ByteVirtClient>,
     state: RwLock<TrafficState>,
+    vps_traffic: RwLock<Option<ByteVirtTraffic>>,
 }
 
 impl TrafficManager {
@@ -131,13 +137,20 @@ impl TrafficManager {
         persist_state_atomic(&state_path, &state)?;
 
         let xray = XrayStatsClient::new(config.xray.grpc_addr.clone(), config.xray.timeout_secs);
+        let bytevirt = if config.vps.bytevirt_enabled() {
+            Some(ByteVirtClient::from_config(&config.vps)?)
+        } else {
+            None
+        };
 
         Ok(Self {
             config,
             schedule,
             state_path,
             xray,
+            bytevirt,
             state: RwLock::new(state),
+            vps_traffic: RwLock::new(None),
         })
     }
 
@@ -167,23 +180,32 @@ impl TrafficManager {
             if let Err(err) = persist_state_atomic(&self.state_path, &guard) {
                 warn!("Failed to persist state after reset: {err:#}");
             }
-            return;
-        }
-
-        match self.xray.query_user_traffic(true).await {
-            Ok(deltas) => {
-                if deltas.is_empty() {
-                    return;
-                }
-                let mut guard = self.state.write().await;
-                if guard.apply_deltas(&deltas) {
-                    if let Err(err) = persist_state_atomic(&self.state_path, &guard) {
-                        warn!("Failed to persist traffic state: {err:#}");
+        } else {
+            match self.xray.query_user_traffic(true).await {
+                Ok(deltas) => {
+                    if !deltas.is_empty() {
+                        let mut guard = self.state.write().await;
+                        if guard.apply_deltas(&deltas) {
+                            if let Err(err) = persist_state_atomic(&self.state_path, &guard) {
+                                warn!("Failed to persist traffic state: {err:#}");
+                            }
+                        }
                     }
                 }
+                Err(err) => {
+                    warn!("Failed to poll Xray gRPC stats: {err:#}");
+                }
             }
-            Err(err) => {
-                warn!("Failed to poll Xray gRPC stats: {err:#}");
+        }
+
+        if let Some(ref client) = self.bytevirt {
+            match client.fetch_traffic().await {
+                Ok(vps_data) => {
+                    *self.vps_traffic.write().await = Some(vps_data);
+                }
+                Err(err) => {
+                    warn!("Failed to poll ByteVirt traffic API: {err:#}");
+                }
             }
         }
     }
@@ -216,7 +238,10 @@ impl TrafficManager {
         }
 
         let guard = self.state.read().await;
-        build_snapshot(&self.config, &guard)
+        let vps_summary = *self.vps_traffic.read().await;
+        let mut snapshot = build_snapshot(&self.config, &guard);
+        snapshot.vps_summary = vps_summary;
+        snapshot
     }
 }
 
@@ -245,6 +270,7 @@ pub fn build_snapshot(config: &AppConfig, state: &TrafficState) -> TrafficSnapsh
         total_quota_bytes: config.total_quota_bytes(),
         next_reset_timestamp: state.next_reset.timestamp(),
         user_totals,
+        vps_summary: None,
     }
 }
 
@@ -286,7 +312,7 @@ pub fn format_bytes(bytes: u64) -> String {
 mod tests {
     use super::*;
     use crate::config::{
-        BillingMode, ServerConfig, TemplateConfig, TrafficConfig, UserConfig, XrayConfig,
+        BillingMode, ServerConfig, TemplateConfig, TrafficConfig, UserConfig, VpsConfig, XrayConfig,
     };
     use tempfile::tempdir;
 
@@ -302,6 +328,7 @@ mod tests {
                 timezone: "+08:00".to_string(),
                 state_file: "state.json".to_string(),
             },
+            vps: VpsConfig::default(),
             template: TemplateConfig::default(),
             user_count: Some(2),
             users: vec![

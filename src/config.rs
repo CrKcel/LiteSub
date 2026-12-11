@@ -14,6 +14,8 @@ pub struct AppConfig {
     pub xray: XrayConfig,
     pub traffic: TrafficConfig,
     #[serde(default)]
+    pub vps: VpsConfig,
+    #[serde(default)]
     pub template: TemplateConfig,
     /// Optional declared user count; if set, validated against `users.len()`.
     pub user_count: Option<usize>,
@@ -96,6 +98,43 @@ pub struct TrafficConfig {
 }
 
 #[derive(Debug, Clone, Deserialize)]
+pub struct VpsConfig {
+    /// Enable ByteVirt VPS traffic query API (`0` = disabled, `1` = enabled).
+    #[serde(default)]
+    pub bytevirt: u8,
+    #[serde(default)]
+    pub api_key: String,
+    #[serde(default)]
+    pub api_secret: String,
+    #[serde(default)]
+    pub api_base_url: String,
+    /// Optional ByteVirt service ID. When omitted or 0, auto-discovers via `GET /v1/services`.
+    #[serde(default)]
+    pub service_id: Option<u64>,
+    #[serde(default = "default_vps_timeout_secs")]
+    pub timeout_secs: u64,
+}
+
+impl Default for VpsConfig {
+    fn default() -> Self {
+        Self {
+            bytevirt: 0,
+            api_key: String::new(),
+            api_secret: String::new(),
+            api_base_url: String::new(),
+            service_id: None,
+            timeout_secs: default_vps_timeout_secs(),
+        }
+    }
+}
+
+impl VpsConfig {
+    pub fn bytevirt_enabled(&self) -> bool {
+        self.bytevirt == 1
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
 pub struct TemplateConfig {
     #[serde(default = "default_template_path")]
     pub path: String,
@@ -172,6 +211,10 @@ fn default_state_file() -> String {
     "state.json".to_string()
 }
 
+fn default_vps_timeout_secs() -> u64 {
+    10
+}
+
 fn default_template_path() -> String {
     "mihomo.yaml".to_string()
 }
@@ -202,6 +245,28 @@ impl AppConfig {
         }
         if self.xray.timeout_secs == 0 {
             bail!("xray.timeout_secs must be greater than 0");
+        }
+
+        if self.vps.bytevirt > 1 {
+            bail!("vps.bytevirt must be 0 or 1");
+        }
+        if self.vps.bytevirt_enabled() {
+            if self.vps.api_key.trim().is_empty() {
+                bail!("vps.api_key must not be empty when vps.bytevirt = 1");
+            }
+            if self.vps.api_secret.trim().is_empty() {
+                bail!("vps.api_secret must not be empty when vps.bytevirt = 1");
+            }
+            let base = self.vps.api_base_url.trim();
+            if base.is_empty() {
+                bail!("vps.api_base_url must not be empty when vps.bytevirt = 1");
+            }
+            if !base.starts_with("http://") && !base.starts_with("https://") {
+                bail!("vps.api_base_url must start with http:// or https://");
+            }
+            if self.vps.timeout_secs == 0 {
+                bail!("vps.timeout_secs must be greater than 0");
+            }
         }
 
         if let Some(expected) = self.user_count {
@@ -306,4 +371,67 @@ pub fn parse_timezone(raw: &str) -> Result<FixedOffset> {
     let total_secs = sign * (hours * 3600 + mins * 60);
     FixedOffset::east_opt(total_secs)
         .with_context(|| format!("invalid timezone offset '{}'", raw))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_toml(vps_section: &str) -> String {
+        format!(
+            r#"
+[traffic]
+total_quota_gb = 1000.0
+{vps_section}
+[[users]]
+name = "Alice"
+uuid = "11111111-1111-1111-1111-111111111111"
+token = "tok-alice"
+"#
+        )
+    }
+
+    #[test]
+    fn validates_vps_bytevirt_config() {
+        // Default (no [vps] section) is valid and disabled
+        let cfg: AppConfig = toml::from_str(&base_toml("")).unwrap();
+        assert!(!cfg.vps.bytevirt_enabled());
+        cfg.validate().unwrap();
+
+        // bytevirt = 1 with required fields is valid
+        let cfg: AppConfig = toml::from_str(&base_toml(
+            r#"
+[vps]
+bytevirt = 1
+api_key = "key_123"
+api_secret = "secret_456"
+api_base_url = "https://panel.example.com/modules/addons/resellerapi/api.php"
+"#,
+        ))
+        .unwrap();
+        assert!(cfg.vps.bytevirt_enabled());
+        cfg.validate().unwrap();
+
+        // bytevirt = 1 missing api_key fails
+        let cfg: AppConfig = toml::from_str(&base_toml(
+            r#"
+[vps]
+bytevirt = 1
+api_secret = "secret_456"
+api_base_url = "https://panel.example.com/modules/addons/resellerapi/api.php"
+"#,
+        ))
+        .unwrap();
+        assert!(cfg.validate().is_err());
+
+        // bytevirt = 2 fails
+        let cfg: AppConfig = toml::from_str(&base_toml(
+            r#"
+[vps]
+bytevirt = 2
+"#,
+        ))
+        .unwrap();
+        assert!(cfg.validate().is_err());
+    }
 }

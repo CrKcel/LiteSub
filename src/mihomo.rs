@@ -34,7 +34,14 @@ pub fn render_subscription_yaml(
 
     // 1. Build placeholder info nodes.
     let mut placeholder_names: Vec<String> = Vec::with_capacity(1 + snapshot.user_totals.len());
-    let summary_name = format_summary_name(snapshot.billed_node_used(), snapshot.total_quota_bytes);
+    let summary_name = match snapshot.vps_summary {
+        Some(vps) => format_summary_name_with_percent(
+            vps.used_bytes,
+            vps.total_limit_bytes,
+            vps.usage_percent,
+        ),
+        None => format_summary_name(snapshot.billed_node_used(), snapshot.total_quota_bytes),
+    };
     placeholder_names.push(summary_name);
 
     for (username, used_bytes) in &snapshot.user_totals {
@@ -93,6 +100,10 @@ fn format_summary_name(used: u64, total: u64) -> String {
     } else {
         (used as f64 / total as f64) * 100.0
     };
+    format_summary_name_with_percent(used, total, pct)
+}
+
+fn format_summary_name_with_percent(used: u64, total: u64, pct: f64) -> String {
     format!("{pct:.1}% | {} / {}", format_bytes(used), format_bytes(total))
 }
 
@@ -161,6 +172,7 @@ proxy-groups:
                 ("Alice".to_string(), 2 * 1024 * 1024 * 1024),
                 ("Bob".to_string(), 1024 * 1024 * 1024),
             ],
+            vps_summary: None,
         };
 
         let rendered = render_subscription_yaml(
@@ -215,5 +227,43 @@ proxy-groups:
             format_summary_name(120 * gib, 100 * gib),
             "120.0% | 120.00 GB / 100.00 GB"
         );
+    }
+
+    #[test]
+    fn uses_vps_summary_for_top_node_while_keeping_user_nodes() {
+        use crate::bytevirt::ByteVirtTraffic;
+
+        let snapshot = TrafficSnapshot {
+            billed_node_uplink: 1024 * 1024 * 1024,          // 1 GB (Xray)
+            billed_node_downlink: 2 * 1024 * 1024 * 1024,    // 2 GB (Xray)
+            total_quota_bytes: 100 * 1024 * 1024 * 1024,     // 100 GB (config)
+            next_reset_timestamp: 1_800_000_000,
+            user_totals: vec![
+                ("Alice".to_string(), 2 * 1024 * 1024 * 1024),
+                ("Bob".to_string(), 1024 * 1024 * 1024),
+            ],
+            vps_summary: Some(ByteVirtTraffic {
+                used_bytes: 50 * 1024 * 1024 * 1024,         // 50 GB (API)
+                total_limit_bytes: 1024 * 1024 * 1024 * 1024, // 1 TB (API)
+                usage_percent: 4.9,
+            }),
+        };
+
+        let rendered = render_subscription_yaml(
+            SAMPLE_TEMPLATE,
+            "11111111-2222-3333-4444-555555555555",
+            &snapshot,
+        )
+        .unwrap();
+
+        let doc: Value = serde_yaml::from_str(&rendered).unwrap();
+        let proxies = doc["proxies"].as_sequence().unwrap();
+        assert_eq!(
+            proxies[0]["name"].as_str(),
+            Some("4.9% | 50.00 GB / 1.00 TB")
+        );
+        // User placeholder nodes remain from Xray stats
+        assert_eq!(proxies[1]["name"].as_str(), Some("Alice：2.00 GB"));
+        assert_eq!(proxies[2]["name"].as_str(), Some("Bob：1.00 GB"));
     }
 }
